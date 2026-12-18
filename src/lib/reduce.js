@@ -101,9 +101,11 @@ export function replay(events) {
         it.profit += qty * (price - cost)
         const revenue = qty * price
         const paid = p.paid === undefined ? revenue : Math.min(revenue, Math.max(0, n(p.paid))) // no `paid` = paid in full
+        const paymentMethod = p.paymentMethod || (paid < revenue ? 'credit' : '')
         const sale = {
           id: eid, ts, itemId: it.id, title: it.title, qty, price, cost, revenue, profit: qty * (price - cost),
-          paid, customer: String(p.customer || '').trim(), note: String(p.note || '').trim(),
+          paid, paymentMethod, orderId: p.orderId || '',
+          customer: String(p.customer || '').trim(), note: String(p.note || '').trim(),
         }
         sales.push(sale)
         if (paid < revenue && sale.customer) {

@@ -1,4 +1,9 @@
-import { makeCreatedEvent, makeUpdatedEvent, makeRestockedEvent, makeSoldEvent, makeRemovedEvent, makeVoidedEvent, makeCustomerRenamedEvent, makeCustomerRemovedEvent, makeDebtAddedEvent, makeDebtPaidEvent, makeExpenseAddedEvent, generateId } from '../types/events.js'
+import {
+  makeCreatedEvent, makeUpdatedEvent, makeSoldEvent, makeRemovedEvent, makeVoidedEvent,
+  makeCustomerRenamedEvent, makeCustomerRemovedEvent, makeDebtAddedEvent, makeDebtPaidEvent,
+  makeExpenseAddedEvent, generateId,
+} from '../types/events.js'
+import { PAY, allocatePaid } from '../lib/payment.js'
 import { useStore } from '../store/index.js'
 import { getConfig, queueSync } from './githubSync.js'
 
@@ -10,10 +15,17 @@ export const EventStore = {
   /** @param {{ op: string, data: any, timestamp: number }} event */
   /** @returns {string} the new event's id */
   append(event) {
-    const id = generateId()
-    useStore.getState().addEvents([{ ...event, id, device: getConfig()?.deviceId }])
-    queueSync() // batched push; failures show in the sync status and the event stays pending
-    return id
+    return this.appendMany([event])[0]
+  },
+
+  /** Append multiple events atomically in one store update and sync batch. @returns {string[]} */
+  appendMany(events) {
+    if (!events?.length) return []
+    const device = getConfig()?.deviceId
+    const stamped = events.map((event) => ({ ...event, id: generateId(), device }))
+    useStore.getState().addEvents(stamped)
+    queueSync()
+    return stamped.map((e) => e.id)
   },
 
   addItem(item) {
@@ -24,27 +36,50 @@ export const EventStore = {
     this.append(makeUpdatedEvent(updates))
   },
 
-  /** Add stock the shop made. @returns {string} the event's id (for voidEntry) */
-  restockItem(itemId, quantity = 1) {
-    return this.append(makeRestockedEvent({ itemId, quantity }))
-  },
-
   /**
-   * Records the item's price and cost as they are right now.
-   * @param {{ customer?: string, note?: string, paid?: number }} [extra] detailed-sell fields, stored only when non-empty;
-   *   `paid` only when below the total (the unpaid rest becomes the customer's debt)
-   * @returns {string | undefined} the sale's id (for voidEntry)
+   * Record a whole multi-item order with a single payment method.
+   * When paymentMethod is PAY.CREDIT (`نسیه`), optional `paid` supports partial payment (defaults to 0);
+   * the unpaid rest is opened as a customer debt across order lines.
+   * @param {Array<{ itemId: string, quantity: number }>} lines
+   * @param {{ paymentMethod?: string, customer?: string, note?: string, paid?: number }} opts
+   * @returns {string[]} created sale event ids (for voidEntries)
    */
-  sellItem(itemId, quantity = 1, { customer = '', note = '', paid } = {}) {
-    const item = useStore.getState().items[itemId]
-    if (!item) return
+  sellOrder(lines, { paymentMethod = PAY.POS, customer = '', note = '', paid } = {}) {
+    const items = useStore.getState().items
     const c = customer.trim()
     const nt = note.trim()
-    const owes = paid !== undefined && paid < quantity * item.price && c // a debt needs a customer
-    return this.append(makeSoldEvent({ itemId, quantity, price: item.price, cost: item.cost, ...(c && { customer: c }), ...(nt && { note: nt }), ...(owes && { paid: Math.max(0, paid) }) }))
+    const orderId = generateId()
+    const isCredit = paymentMethod === PAY.CREDIT
+    const valid = lines
+      .map(({ itemId, quantity }) => ({ item: items[itemId], quantity }))
+      .filter((l) => l.item && l.quantity > 0)
+    if (!valid.length) return []
+
+    const lineTotals = valid.map(({ item, quantity }) => quantity * item.price)
+    const total = lineTotals.reduce((a, b) => a + b, 0)
+    const paidPerLine = isCredit && c
+      ? allocatePaid(lineTotals, paid === undefined ? 0 : Math.min(total, Math.max(0, paid)))
+      : null
+
+    const events = valid.map(({ item, quantity }, idx) => {
+      const linePaid = paidPerLine ? paidPerLine[idx] : undefined
+      const owes = linePaid !== undefined && linePaid < lineTotals[idx]
+      return makeSoldEvent({
+        itemId: item.id,
+        quantity,
+        price: item.price,
+        cost: item.cost,
+        paymentMethod,
+        orderId,
+        ...(c && { customer: c }),
+        ...(nt && { note: nt }),
+        ...(owes && { paid: linePaid }),
+      })
+    })
+    return this.appendMany(events)
   },
 
-  /** Hide the item from stock; its sales stay in history and reports. */
+  /** Hide the item from the menu; its sales stay in history and reports. */
   removeItem(id) {
     this.append(makeRemovedEvent({ id }))
   },
@@ -77,8 +112,14 @@ export const EventStore = {
     this.append(makeCustomerRemovedEvent({ name }))
   },
 
-  /** Cancel a sale or a restock (by its event id): it disappears from history and reports, stock is recomputed. */
+  /** Cancel a single event (by its event id): it disappears from history and reports. */
   voidEntry(id) {
     this.append(makeVoidedEvent({ id }))
+  },
+
+  /** Cancel multiple events at once (e.g. an entire order). */
+  voidEntries(ids) {
+    if (!ids?.length) return
+    this.appendMany(ids.map((id) => makeVoidedEvent({ id })))
   },
 }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { replay } from '../src/lib/reduce.js'
 import { buildReport, bucketOf, net } from '../src/lib/reports.js'
 import { toNum, normName } from '../src/lib/format.js'
+import { allocatePaid, groupSalesByOrder, PAY } from '../src/lib/payment.js'
 
 const ev = (id, device, timestamp, op, payload) => ({ id, device, timestamp, op, data: [payload] })
 const created = ev('e1', 'A', 1, 'item.created', { id: 'latte', title: 'Latte', price: 4, cost: 1, stock: 5 })
@@ -191,5 +192,28 @@ assert.equal(buildReport([], 'day').totals.expenses, 0)
 assert.equal(toNum('۲۰٬۰۰۰'), 20000)
 assert.equal(toNum('٣٫٥'), 3.5)
 assert.equal(toNum(''), 0)
+
+// orders: paymentMethod, orderId grouping, partial paid allocation, and whole-order void
+const mocha = ev('e_m', 'A', 1, 'item.created', { id: 'mocha', title: 'Mocha', price: 6, cost: 2 })
+const paidSplit = allocatePaid([8, 12], 10)
+assert.deepEqual(paidSplit, [8, 2]) // first line settled, second carries remaining debt of 10
+assert.deepEqual(allocatePaid([8, 12], 0), [0, 0])
+const orderEvents = [
+  created,
+  mocha,
+  ev('o1', 'A', 10, 'item.sold', { itemId: 'latte', quantity: 2, price: 4, cost: 1, paymentMethod: PAY.CREDIT, orderId: 'ord-1', customer: 'سارا', paid: paidSplit[0] }),
+  ev('o2', 'A', 11, 'item.sold', { itemId: 'mocha', quantity: 2, price: 6, cost: 2, paymentMethod: PAY.CREDIT, orderId: 'ord-1', customer: 'سارا', paid: paidSplit[1] }),
+  ev('o3', 'A', 12, 'item.sold', { itemId: 'latte', quantity: 1, price: 4, cost: 1, paymentMethod: PAY.POS, orderId: 'ord-2' }),
+]
+const ordered = replay(orderEvents)
+const grouped = groupSalesByOrder(ordered.sales)
+assert.equal(grouped.length, 2)
+assert.deepEqual([grouped[0].orderId, grouped[0].paymentMethod, grouped[0].revenue], ['ord-2', PAY.POS, 4])
+assert.deepEqual([grouped[1].orderId, grouped[1].qty, grouped[1].revenue, grouped[1].paid, grouped[1].ids.length], ['ord-1', 4, 20, 10, 2])
+assert.deepEqual(ordered.debts.map((d) => d.remaining), [10])
+// voiding every event id in an order cancels the whole order and its debt
+const voidedOrder = replay([...orderEvents, ev('vo1', 'A', 20, 'history.voided', { id: 'o1' }), ev('vo2', 'A', 21, 'history.voided', { id: 'o2' })])
+assert.deepEqual(groupSalesByOrder(voidedOrder.sales).map((g) => g.orderId), ['ord-2'])
+assert.deepEqual(voidedOrder.debts, [])
 
 console.log('selfcheck ok')

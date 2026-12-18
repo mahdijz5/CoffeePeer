@@ -1,21 +1,26 @@
 import { useStore } from '../store/index.js'
+import { groupSalesByOrder } from '../lib/payment.js'
 import { fmtNum, fmtMoney, fmtDate, fmtDateTime, normName } from '../lib/format.js'
 import ItemAvatar from './ItemAvatar.jsx'
+import PaymentChip from './PaymentChip.jsx'
 import Sheet from './Sheet.jsx'
 
-/** Everything one customer bought: summary totals, then every sale with price, cost, profit and note. */
-export default function CustomerDetail({ customer, onClose }) {
+/** Everything one customer bought, grouped by order (profit/cost hidden for Operator). */
+export default function CustomerDetail({ customer, isManager = false, onClose }) {
   const sales = useStore((s) => s.sales)
   const items = useStore((s) => s.items)
 
-  const rows = sales.filter((s) => s.customer && normName(s.customer) === customer.key).reverse() // newest first
+  const rows = sales.filter((s) => s.customer && normName(s.customer) === customer.key)
+  const groups = groupSalesByOrder(rows)
   const cost = rows.reduce((n, s) => n + s.qty * s.cost, 0)
   const summary = [
     ['تعداد فروش', fmtNum(customer.sales)],
     ['تعداد کالا', fmtNum(customer.units)],
     ['جمع خرید', fmtMoney(customer.revenue)],
-    ['هزینه تولید', fmtMoney(cost)],
-    ['سود', fmtMoney(customer.profit), customer.profit < 0 ? 'bad' : 'good'],
+    ...(isManager ? [
+      ['هزینه تولید', fmtMoney(cost)],
+      ['سود', fmtMoney(customer.profit), customer.profit < 0 ? 'bad' : 'good'],
+    ] : []),
     ['میانگین هر فروش', fmtMoney(customer.sales ? customer.revenue / customer.sales : 0)],
   ]
 
@@ -27,29 +32,43 @@ export default function CustomerDetail({ customer, onClose }) {
         ))}
       </div>
       <p className="muted">
-        اولین خرید: {fmtDate(rows[rows.length - 1]?.ts ?? customer.lastTs)} · آخرین خرید: {fmtDate(customer.lastTs)}
+        اولین خرید: {fmtDate(rows[0]?.ts ?? customer.lastTs)} · آخرین خرید: {fmtDate(customer.lastTs)}
       </p>
 
       <div className="rows">
-        {rows.map((s) => (
-          <article key={s.id} className="rowcard">
-            <ItemAvatar title={s.title} icon={items[s.itemId]?.icon} className="small" />
-            <div className="rowcard-main">
-              <b>{s.title}</b>
-              <small>{fmtDateTime(s.ts)}</small>
-              <div className="chips">
-                <span className="chip">{fmtNum(s.qty)} × {fmtNum(s.price)}</span>
-                <span className="chip">هزینه واحد {fmtNum(s.cost)}</span>
-                {s.paid < s.revenue && <span className="chip bad">نسیه {fmtNum(s.revenue - s.paid)}</span>}
+        {groups.map((g) => {
+          const single = g.lines.length === 1
+          const first = g.lines[0]
+          return (
+            <article key={g.key} className="rowcard">
+              <ItemAvatar title={single ? first.title : `سفارش ${fmtNum(g.qty)}`} icon={single ? items[first.itemId]?.icon : ''} className="small" />
+              <div className="rowcard-main">
+                <b>{single ? first.title : `سفارش (${fmtNum(g.qty)} عدد)`}</b>
+                <small>{fmtDateTime(g.ts)}</small>
+                {!single && (
+                  <ul className="order-group-lines">
+                    {g.lines.map((l) => (
+                      <li key={l.id}>
+                        <span dir="auto">{l.title}</span>
+                        <small>{fmtNum(l.qty)} × {fmtNum(l.price)}{isManager ? ` · هزینه ${fmtNum(l.cost)}` : ''}</small>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="chips">
+                  {single && <span className="chip">{fmtNum(first.qty)} × {fmtNum(first.price)}</span>}
+                  {single && isManager && <span className="chip">هزینه واحد {fmtNum(first.cost)}</span>}
+                  <PaymentChip paymentMethod={g.paymentMethod} revenue={g.revenue} paid={g.paid} />
+                </div>
+                {g.note && <p className="note" dir="auto">📝 {g.note}</p>}
               </div>
-              {s.note && <p className="note" dir="auto">📝 {s.note}</p>}
-            </div>
-            <div className="rowcard-amount">
-              <b>{fmtMoney(s.revenue)}</b>
-              <small className={s.profit < 0 ? 'bad' : 'good'}>سود {fmtNum(s.profit)}</small>
-            </div>
-          </article>
-        ))}
+              <div className="rowcard-amount">
+                <b>{fmtMoney(g.revenue)}</b>
+                {isManager && <small className={g.profit < 0 ? 'bad' : 'good'}>سود {fmtNum(g.profit)}</small>}
+              </div>
+            </article>
+          )
+        })}
       </div>
     </Sheet>
   )

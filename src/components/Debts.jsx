@@ -44,7 +44,7 @@ export default function Debts() {
       <input className="search" dir="auto" placeholder="جستجوی مشتری…" value={search} onChange={(e) => setSearch(e.target.value)} />
 
       {rows.length === 0 ? (
-        <p className="muted center">{debts.length === 0 ? 'هنوز بدهی‌ای ثبت نشده. هنگام «فروش» مبلغ پرداخت‌شده را کمتر بزنید یا بدهی دستی اضافه کنید.' : 'بدهی‌ای پیدا نشد.'}</p>
+        <p className="muted center">{debts.length === 0 ? 'هنوز بدهی‌ای ثبت نشده. هنگام «تایید سفارش» روش پرداخت «نسیه» را انتخاب کنید یا بدهی دستی اضافه کنید.' : 'بدهی‌ای پیدا نشد.'}</p>
       ) : (
         <div className="rows">{rows.map((d) => <DebtCard key={d.id} debt={d} onPay={setPaying} />)}</div>
       )}

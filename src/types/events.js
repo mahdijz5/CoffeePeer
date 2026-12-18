@@ -23,11 +23,11 @@ function generateId() {
  * @typedef {{ id: string, device: string, op: string, data: object[], timestamp: number }} DomainEvent
  */
 
-/** @param {{ id?: string, title: string, price: number, cost?: number, stock?: number, icon?: string }} item */
+/** @param {{ id?: string, title: string, price: number, cost?: number, icon?: string }} item */
 function makeCreatedEvent(item) {
   return {
     op: Events.ITEM_CREATED,
-    data: [{ id: item.id || generateId(), title: item.title, price: item.price, cost: item.cost || 0, stock: item.stock || 0, ...(item.icon && { icon: item.icon }) }],
+    data: [{ id: item.id || generateId(), title: item.title, price: item.price, cost: item.cost || 0, ...(item.icon && { icon: item.icon }) }],
     timestamp: Date.now(),
   }
 }
@@ -52,9 +52,10 @@ function makeRestockedEvent(payload) {
 }
 
 /** price/cost = the item's price and cost at the moment of sale (kept so history never changes).
- * customer/note are optional (detailed sell); a customer name adds that customer to the derived list.
+ * customer/note are optional; a customer name adds that customer to the derived list.
+ * paymentMethod = 'pos' | 'cash' | 'card' | 'credit'; orderId groups items sold in one order.
  * paid = amount received at the sale; only stored when below the total, which opens a debt for the rest.
- * @param {{ itemId: string, quantity: number, price?: number, cost?: number, customer?: string, note?: string, paid?: number }} payload */
+ * @param {{ itemId: string, quantity: number, price?: number, cost?: number, customer?: string, note?: string, paid?: number, paymentMethod?: string, orderId?: string }} payload */
 function makeSoldEvent(payload) {
   return {
     op: Events.ITEM_SOLD,

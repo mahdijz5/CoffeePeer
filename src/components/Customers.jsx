@@ -8,7 +8,7 @@ import CustomerForm from './CustomerForm.jsx'
 import CustomerDebts from './CustomerDebts.jsx'
 
 /** Customers saved automatically from detailed sales, with totals. */
-export default function Customers() {
+export default function Customers({ isManager = false }) {
   const customers = useStore((s) => s.customers)
   const [search, setSearch] = useState('')
   const [viewing, setViewing] = useState(null) // customer whose purchases are open
@@ -28,7 +28,7 @@ export default function Customers() {
       <section className="empty">
         <div className="empty-cup">👥</div>
         <h2>هنوز مشتری‌ای ثبت نشده</h2>
-        <p>هنگام «فروش با جزئیات» نام مشتری را بنویسید تا اینجا ذخیره شود.</p>
+        <p>هنگام «تایید سفارش» نام مشتری را بنویسید تا اینجا ذخیره شود.</p>
       </section>
     )
   }
@@ -51,7 +51,7 @@ export default function Customers() {
             </div>
             <div className="rowcard-amount">
               <b>{fmtMoney(c.revenue)}</b>
-              <small className={c.profit < 0 ? 'bad' : 'good'}>سود {fmtNum(c.profit)}</small>
+              {isManager && <small className={c.profit < 0 ? 'bad' : 'good'}>سود {fmtNum(c.profit)}</small>}
             </div>
             <div className="cust-actions">
               <button className="btn ghost grow" onClick={() => setViewing(c)}>جزئیات خرید</button>
@@ -63,7 +63,7 @@ export default function Customers() {
         ))}
       </div>
       {rows.length === 0 && <p className="muted center">مشتری‌ای با این نام پیدا نشد.</p>}
-      {viewing && <CustomerDetail customer={customers.find((c) => c.key === viewing.key) || viewing} onClose={() => setViewing(null)} />}
+      {viewing && <CustomerDetail customer={customers.find((c) => c.key === viewing.key) || viewing} isManager={isManager} onClose={() => setViewing(null)} />}
       {editing && <CustomerForm customer={editing} onClose={() => setEditing(null)} />}
       {debting && <CustomerDebts customer={customers.find((c) => c.key === debting.key) || debting} onClose={() => setDebting(null)} />}
     </section>

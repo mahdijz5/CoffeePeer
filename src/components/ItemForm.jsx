@@ -5,12 +5,11 @@ import { fmtNum, toNum } from '../lib/format.js'
 import ItemAvatar from './ItemAvatar.jsx'
 import Sheet from './Sheet.jsx'
 
-/** Add an item, or edit one when `item` is given (stock changes go through restocks/sales). */
-export default function ItemForm({ item, onClose }) {
+/** Add an item, or edit one when `item` is given. Cost is only visible/editable by Manager. */
+export default function ItemForm({ item, isManager = false, onClose }) {
   const [title, setTitle] = useState(item?.title ?? '')
   const [price, setPrice] = useState(item ? fmtNum(item.price) : '')
   const [cost, setCost] = useState(item ? fmtNum(item.cost) : '')
-  const [stock, setStock] = useState(fmtNum(0))
   const [icon, setIcon] = useState(item?.icon ?? '')
 
   const pickIcon = async (file) => {
@@ -25,9 +24,14 @@ export default function ItemForm({ item, onClose }) {
   const handleSave = (e) => {
     e.preventDefault()
     if (!title.trim()) return
-    const next = { title: title.trim(), price: toNum(price), cost: toNum(cost), icon }
+    const next = {
+      title: title.trim(),
+      price: toNum(price),
+      ...(isManager ? { cost: toNum(cost) } : {}),
+      icon,
+    }
     if (!item) {
-      EventStore.addItem({ ...next, stock: toNum(stock) })
+      EventStore.addItem(next)
     } else {
       // only send what changed, so concurrent edits of other fields on other phones survive.
       // Money fields are shown rounded, so compare rounded: an untouched average cost must not be overwritten.
@@ -56,22 +60,18 @@ export default function ItemForm({ item, onClose }) {
         <span>نام</span>
         <input autoFocus dir="auto" placeholder="مثلاً اسپرسو" value={title} onChange={(e) => setTitle(e.target.value)} />
       </label>
-      <div className="row">
+      <div className={isManager ? 'row' : ''}>
         <label className="field">
           <span>قیمت فروش (تومان)</span>
           <input inputMode="decimal" placeholder="۰" value={price} onChange={(e) => setPrice(e.target.value)} />
         </label>
-        <label className="field">
-          <span>هزینه تولید هر واحد</span>
-          <input inputMode="decimal" placeholder="۰" value={cost} onChange={(e) => setCost(e.target.value)} />
-        </label>
+        {isManager && (
+          <label className="field">
+            <span>هزینه تولید هر واحد</span>
+            <input inputMode="decimal" placeholder="۰" value={cost} onChange={(e) => setCost(e.target.value)} />
+          </label>
+        )}
       </div>
-      {!item && (
-        <label className="field">
-          <span>موجودی اولیه</span>
-          <input inputMode="numeric" value={stock} onChange={(e) => setStock(e.target.value)} />
-        </label>
-      )}
       <button className="btn primary" disabled={!title.trim()}>{item ? 'ذخیره' : 'افزودن کالا'}</button>
       {item && <button type="button" className="btn danger" onClick={handleRemove}>حذف کالا</button>}
     </Sheet>

@@ -8,7 +8,7 @@ import ExpenseForm from './ExpenseForm.jsx'
 const PAGE = 40
 
 /** General costs (salary, rent, bills...), newest first, with totals. Deleting a row cancels that expense. */
-export default function Expenses() {
+export default function Expenses({ isManager = false }) {
   const expenses = useStore((s) => s.expenses)
   const [adding, setAdding] = useState(false)
   const [shown, setShown] = useState(PAGE)
@@ -22,7 +22,10 @@ export default function Expenses() {
   const month = expenses.filter((e) => bucketOf(e.ts, 'month').key === thisMonth).reduce((n, e) => n + e.amount, 0)
 
   const remove = (e) => {
-    if (confirm(`هزینه «${e.title}» (${fmtMoney(e.amount)}) حذف شود؟\nاز گزارش‌ها و سود خالص هم کم می‌شود.`)) EventStore.voidEntry(e.id)
+    const msg = isManager
+      ? `هزینه «${e.title}» (${fmtMoney(e.amount)}) حذف شود؟\nاز گزارش‌ها و سود خالص هم کم می‌شود.`
+      : `هزینه «${e.title}» (${fmtMoney(e.amount)}) حذف شود؟`
+    if (confirm(msg)) EventStore.voidEntry(e.id)
   }
 
   return (
